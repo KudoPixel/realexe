@@ -41,6 +41,7 @@ public final class Runner extends Instrumentation {
             File archive = download(request.getJSONObject("bootstrap"), root);
             extract(archive);
             if (!archive.delete()) throw new IOException("Cannot remove bootstrap archive");
+            diagnosticProbe();
             status = validate(request);
         } catch (Throwable failure) {
             log.append(failure).append('\n');
@@ -148,9 +149,14 @@ public final class Runner extends Instrumentation {
     }
 
     private Output command(List<String> args, int timeout) throws Exception {
+        return command(args, timeout, true, false);
+    }
+
+    private Output command(List<String> args, int timeout, boolean preload, boolean nativeProbe) throws Exception {
         List<String> actual = new ArrayList<>(args);
         String executable = actual.get(0);
-        actual.set(0, executable.startsWith("./")
+        actual.set(0, nativeProbe ? new File(getTargetContext().getApplicationInfo().nativeLibraryDir,
+                executable).getAbsolutePath() : executable.startsWith("./")
                 ? new File(home, executable.substring(2)).getAbsolutePath()
                 : new File(prefix, "bin/" + executable).getAbsolutePath());
         actual.add(0, "/system/bin/linker64");
@@ -162,20 +168,35 @@ public final class Runner extends Instrumentation {
         env.put("HOME", home.getAbsolutePath());
         env.put("TMPDIR", tmp.getAbsolutePath());
         env.put("LUMINA_ROOT", prefix.getAbsolutePath());
-        env.put("LD_PRELOAD", new File(getTargetContext().getApplicationInfo().nativeLibraryDir,
+        if (preload) env.put("LD_PRELOAD", new File(getTargetContext().getApplicationInfo().nativeLibraryDir,
                 "librealexe.so").getAbsolutePath());
+        else env.remove("LD_PRELOAD");
         Process process = builder.start();
         process.getOutputStream().close();
         if (!process.waitFor(timeout, TimeUnit.SECONDS)) {
             process.destroyForcibly();
             process.waitFor(5, TimeUnit.SECONDS);
-            log.append("Timed out: ").append(args).append('\n');
+            log.append("Timed out: ").append(args).append('\n')
+                    .append("stdout:\n").append(read(stdout)).append('\n')
+                    .append("stderr:\n").append(read(stderr)).append('\n');
             return new Output(124, "");
         }
         String out = read(stdout), err = read(stderr);
         log.append(args).append(" exit=").append(process.exitValue()).append('\n')
                 .append(out).append('\n').append(err).append('\n');
         return new Output(process.exitValue(), out);
+    }
+
+    private void diagnosticProbe() {
+        for (boolean preload : new boolean[] {false, true}) {
+            log.append("Native probe ").append(preload ? "B (preload)" : "A (no preload)").append('\n');
+            try {
+                Output result = command(Collections.singletonList("librealexe_probe.so"), 10, preload, true);
+                log.append("Probe result: ").append(result.code).append('\n');
+            } catch (Exception failure) {
+                log.append(failure).append('\n');
+            }
+        }
     }
 
     private Output command(String... args) throws Exception {

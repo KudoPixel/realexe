@@ -4,6 +4,10 @@
 #include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef REALEXE_DIAGNOSTICS
+#include <errno.h>
+#include <sys/syscall.h>
+#endif
 
 char g_real_exe[PATH_MAX] = {0};
 size_t g_real_exe_len = 0;
@@ -33,6 +37,40 @@ fn_fstatat64_t real_fstatat64 = NULL;
 
 static pthread_once_t g_init_once = PTHREAD_ONCE_INIT;
 
+#ifdef REALEXE_DIAGNOSTICS
+static int trace_owner;
+static int trace_done;
+
+static void trace(const char *message) {
+    int saved = errno;
+    (void)syscall(SYS_write, STDERR_FILENO, message, strlen(message));
+    errno = saved;
+}
+
+void realexe_trace_hook(const char *name) {
+    int saved = errno;
+    int owner = __atomic_load_n(&trace_owner, __ATOMIC_RELAXED);
+    if (owner && !__atomic_load_n(&trace_done, __ATOMIC_ACQUIRE)) {
+        if (owner == (int)syscall(SYS_gettid))
+            trace("[realexe] same-thread init reentry: ");
+        else
+            trace("[realexe] concurrent init entry: ");
+        trace(name);
+        trace("\n");
+    }
+    errno = saved;
+}
+#define TRACE(s) trace("[realexe] " s "\n")
+#define TRACE_BEGIN() __atomic_store_n(&trace_owner, (int)syscall(SYS_gettid), __ATOMIC_RELAXED)
+#define TRACE_END() __atomic_store_n(&trace_done, 1, __ATOMIC_RELEASE)
+#define TRACE_PENDING() (!__atomic_load_n(&trace_done, __ATOMIC_ACQUIRE))
+#else
+#define TRACE(s) ((void)0)
+#define TRACE_BEGIN() ((void)0)
+#define TRACE_END() ((void)0)
+#define TRACE_PENDING() 0
+#endif
+
 static int is_android_linker_name(const char *arg0) {
     if (!arg0 || !*arg0) return 0;
     const char *base = strrchr(arg0, '/');
@@ -48,6 +86,7 @@ static void resolve_real_exe(void) {
     /* ۱. اولویت با متغیر محیطی دستی */
     const char *env_path = getenv("REALEXE_PATH");
     if (env_path && env_path[0] != '\0') {
+        TRACE("realpath target begin");
         if (real_realpath && real_realpath(env_path, g_real_exe) != NULL) {
             g_real_exe_len = strlen(g_real_exe);
             g_real_exe_ready = 1;
@@ -62,7 +101,9 @@ static void resolve_real_exe(void) {
 
     /* ۲. تشخیص خودکار از /proc/self/cmdline */
     if (real_openat) {
+        TRACE("open cmdline begin");
         int fd = real_openat(AT_FDCWD, "/proc/self/cmdline", O_RDONLY | O_CLOEXEC, 0);
+        TRACE("open cmdline end");
         if (fd >= 0) {
             char cmdline[8192];
             ssize_t n = read(fd, cmdline, sizeof(cmdline) - 1);
@@ -82,6 +123,7 @@ static void resolve_real_exe(void) {
 
                         /* رد کردن گزینه‌های احتمالی لینکر مثل --list */
                         if (arg[0] != '-') {
+                            TRACE("realpath target begin");
                             if (real_realpath && real_realpath(arg, g_real_exe) != NULL) {
                                 g_real_exe_len = strlen(g_real_exe);
                                 g_real_exe_ready = 1;
@@ -102,7 +144,9 @@ static void resolve_real_exe(void) {
 
     /* ۳. حالت پشتیبان (اگر باینری مستقیم اجرا شده باشد) */
     if (real_readlink) {
+        TRACE("readlink fallback begin");
         ssize_t len = real_readlink("/proc/self/exe", g_real_exe, sizeof(g_real_exe) - 1);
+        TRACE("readlink fallback end");
         if (len > 0) {
             g_real_exe[len] = '\0';
             g_real_exe_len = (size_t)len;
@@ -112,38 +156,82 @@ static void resolve_real_exe(void) {
 }
 
 static void realexe_do_init(void) {
+    TRACE_BEGIN();
+    TRACE("initialization begin");
+    TRACE("dlsym readlink begin");
     real_readlink = (fn_readlink_t)dlsym(RTLD_NEXT, "readlink");
+    TRACE("dlsym readlink end");
+    TRACE("dlsym readlinkat begin");
     real_readlinkat = (fn_readlinkat_t)dlsym(RTLD_NEXT, "readlinkat");
+    TRACE("dlsym readlinkat end");
+    TRACE("dlsym realpath begin");
     real_realpath = (fn_realpath_t)dlsym(RTLD_NEXT, "realpath");
+    TRACE("dlsym realpath end");
+    TRACE("dlsym getauxval begin");
     real_getauxval = (fn_getauxval_t)dlsym(RTLD_NEXT, "getauxval");
+    TRACE("dlsym getauxval end");
 
+    TRACE("dlsym open begin");
     real_open = (fn_open_t)dlsym(RTLD_NEXT, "open");
+    TRACE("dlsym open end");
+    TRACE("dlsym openat begin");
     real_openat = (fn_openat_t)dlsym(RTLD_NEXT, "openat");
+    TRACE("dlsym openat end");
+    TRACE("dlsym fopen begin");
     real_fopen = (fn_fopen_t)dlsym(RTLD_NEXT, "fopen");
+    TRACE("dlsym fopen end");
+    TRACE("dlsym stat begin");
     real_stat = (fn_stat_t)dlsym(RTLD_NEXT, "stat");
+    TRACE("dlsym stat end");
+    TRACE("dlsym lstat begin");
     real_lstat = (fn_lstat_t)dlsym(RTLD_NEXT, "lstat");
+    TRACE("dlsym lstat end");
+    TRACE("dlsym fstatat begin");
     real_fstatat = (fn_fstatat_t)dlsym(RTLD_NEXT, "fstatat");
+    TRACE("dlsym fstatat end");
+    TRACE("dlsym access begin");
     real_access = (fn_access_t)dlsym(RTLD_NEXT, "access");
+    TRACE("dlsym access end");
+    TRACE("dlsym faccessat begin");
     real_faccessat = (fn_faccessat_t)dlsym(RTLD_NEXT, "faccessat");
+    TRACE("dlsym faccessat end");
 
 #if !defined(__LP64__)
+    TRACE("dlsym open64 begin");
     real_open64 = (fn_open64_t)dlsym(RTLD_NEXT, "open64");
+    TRACE("dlsym open64 end");
+    TRACE("dlsym openat64 begin");
     real_openat64 = (fn_openat64_t)dlsym(RTLD_NEXT, "openat64");
+    TRACE("dlsym openat64 end");
+    TRACE("dlsym stat64 begin");
     real_stat64 = (fn_stat64_t)dlsym(RTLD_NEXT, "stat64");
+    TRACE("dlsym stat64 end");
+    TRACE("dlsym lstat64 begin");
     real_lstat64 = (fn_lstat64_t)dlsym(RTLD_NEXT, "lstat64");
+    TRACE("dlsym lstat64 end");
+    TRACE("dlsym fstatat64 begin");
     real_fstatat64 = (fn_fstatat64_t)dlsym(RTLD_NEXT, "fstatat64");
+    TRACE("dlsym fstatat64 end");
 #endif
 
+    TRACE("resolve_real_exe begin");
     resolve_real_exe();
+    TRACE("resolve_real_exe end");
+    TRACE_END();
+    TRACE("initialization end");
 }
 
 void realexe_ensure_init(void) {
+    if (TRACE_PENDING()) TRACE("pthread_once enter");
     pthread_once(&g_init_once, realexe_do_init);
+    if (TRACE_PENDING()) TRACE("pthread_once returned before trace completion");
 }
 
 __attribute__((constructor))
 static void realexe_ctor(void) {
+    TRACE("constructor begin");
     realexe_ensure_init();
+    TRACE("constructor end");
 }
 
 static int is_exact_proc_exe_path(const char *p) {

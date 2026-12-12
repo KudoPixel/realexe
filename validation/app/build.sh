@@ -20,6 +20,7 @@ jar cf "$work/host.jar" -C "$work/classes" .
 cp "$work/dex"/classes*.dex "$work/apk/"
 mkdir -p "$work/apk/lib/x86_64"
 cp "$VALIDATION_DIR/librealexe.so" "$work/apk/lib/x86_64/librealexe.so"
+cp "$VALIDATION_DIR/librealexe_probe.so" "$work/apk/lib/x86_64/librealexe_probe.so"
 (cd "$work/apk" && zip -q -r "$work/unsigned.apk" .)
 "$tools/zipalign" -f -p 4 "$work/unsigned.apk" "$work/aligned.apk"
 keytool -genkeypair -keystore "$work/debug.jks" -storepass android -keypass android \

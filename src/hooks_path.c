@@ -18,6 +18,7 @@ static ssize_t copy_real_exe_to_buf(char *buf, size_t bufsiz) {
 
 REALEXE_EXPORT
 ssize_t readlink(const char *pathname, char *buf, size_t bufsiz) {
+    REALEXE_TRACE_HOOK();
     realexe_ensure_init();
 
     if (realexe_is_proc_exe(AT_FDCWD, pathname)) {
@@ -28,6 +29,7 @@ ssize_t readlink(const char *pathname, char *buf, size_t bufsiz) {
 
 REALEXE_EXPORT
 ssize_t readlinkat(int dirfd, const char *pathname, char *buf, size_t bufsiz) {
+    REALEXE_TRACE_HOOK();
     realexe_ensure_init();
 
     if (realexe_is_proc_exe(dirfd, pathname)) {
@@ -38,6 +40,7 @@ ssize_t readlinkat(int dirfd, const char *pathname, char *buf, size_t bufsiz) {
 
 REALEXE_EXPORT
 ssize_t __readlink_chk(const char *pathname, char *buf, size_t len, size_t buflen) {
+    REALEXE_TRACE_HOOK();
     realexe_ensure_init();
 
     if (len > buflen) {
@@ -51,6 +54,7 @@ ssize_t __readlink_chk(const char *pathname, char *buf, size_t len, size_t bufle
 
 REALEXE_EXPORT
 ssize_t __readlinkat_chk(int dirfd, const char *pathname, char *buf, size_t len, size_t buflen) {
+    REALEXE_TRACE_HOOK();
     realexe_ensure_init();
 
     if (len > buflen) {
@@ -64,6 +68,7 @@ ssize_t __readlinkat_chk(int dirfd, const char *pathname, char *buf, size_t len,
 
 REALEXE_EXPORT
 char *realpath(const char *path, char *resolved_path) {
+    REALEXE_TRACE_HOOK();
     realexe_ensure_init();
 
     if (realexe_is_proc_exe(AT_FDCWD, path)) {
@@ -78,6 +83,7 @@ char *realpath(const char *path, char *resolved_path) {
 
 REALEXE_EXPORT
 unsigned long getauxval(unsigned long type) {
+    REALEXE_TRACE_HOOK();
     realexe_ensure_init();
 
     if (type == AT_EXECFN && g_real_exe_ready) {

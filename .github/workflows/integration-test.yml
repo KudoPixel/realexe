@@ -46,9 +46,11 @@ jobs:
         run: |
           cmake -S . -B "$RUNNER_TEMP/realexe-build" -G Ninja \
             -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/$NDK_VERSION/build/cmake/android.toolchain.cmake" \
-            -DANDROID_ABI=x86_64 -DANDROID_PLATFORM=android-24 -DCMAKE_BUILD_TYPE=Release
+            -DANDROID_ABI=x86_64 -DANDROID_PLATFORM=android-24 -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS=-DREALEXE_DIAGNOSTICS
           cmake --build "$RUNNER_TEMP/realexe-build"
           cp "$RUNNER_TEMP/realexe-build/librealexe.so" "$VALIDATION_DIR/librealexe.so"
+          "$ANDROID_HOME/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android24-clang" \
+            -fPIE -pie validation/probe.c -o "$VALIDATION_DIR/librealexe_probe.so"
       - name: Build validation APK
         run: bash validation/app/build.sh
       - name: Prepare OpenJDK request
