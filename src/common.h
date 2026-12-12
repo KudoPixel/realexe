@@ -3,6 +3,7 @@
 
 #define _GNU_SOURCE
 #include <dirent.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
 #include <stdio.h>
@@ -22,12 +23,13 @@ REALEXE_HIDDEN extern int g_real_exe_ready;
 /* اطمینان از مقداردهی اولیه (Thread-Safe و Lazy) */
 REALEXE_HIDDEN void realexe_ensure_init(void);
 
-#ifdef REALEXE_DIAGNOSTICS
-REALEXE_HIDDEN void realexe_trace_hook(const char *name);
-#define REALEXE_TRACE_HOOK() realexe_trace_hook(__func__)
-#else
-#define REALEXE_TRACE_HOOK() ((void)0)
-#endif
+#define REALEXE_REQUIRE_SYMBOL(symbol, failure) do { \
+    realexe_ensure_init(); \
+    if (!(symbol)) { \
+        errno = ENOSYS; \
+        return (failure); \
+    } \
+} while (0)
 
 /* بررسی اینکه آیا مسیر داده‌شده اشاره به فایل اجرایی خود پروسه دارد یا خیر */
 REALEXE_HIDDEN int realexe_is_proc_exe(int dirfd, const char *pathname);

@@ -38,7 +38,9 @@ public final class Runner extends Instrumentation {
             home = directory("h");
             tmp = directory("t");
             log.append("uid=").append(android.os.Process.myUid()).append(" prefix=").append(prefix).append('\n');
-            diagnosticProbe();
+            if (!diagnosticProbe()) {
+                throw new IOException("Native executable identity check failed");
+            }
             File archive = download(request.getJSONObject("bootstrap"), root);
             extract(archive);
             if (!archive.delete()) throw new IOException("Cannot remove bootstrap archive");
@@ -201,16 +203,26 @@ public final class Runner extends Instrumentation {
         return new Output(process.exitValue(), out);
     }
 
-    private void diagnosticProbe() {
+    private boolean diagnosticProbe() throws Exception {
+        String expected = new File(getTargetContext().getApplicationInfo().nativeLibraryDir,
+                "librealexe_probe.so").getCanonicalPath();
+        boolean passed = true;
         for (boolean preload : new boolean[] {false, true}) {
             log.append("Native probe ").append(preload ? "B (preload)" : "A (no preload)").append('\n');
             try {
                 Output result = command(Collections.singletonList("librealexe_probe.so"), 10, preload, true);
-                log.append("Probe result: ").append(result.code).append('\n');
+                String[] lines = result.stdout.split("\\n", -1);
+                boolean valid = result.code == 0 && lines.length == 2 &&
+                        "probe: main reached".equals(lines[0]) &&
+                        (preload ? expected.equals(lines[1]) : lines[1].endsWith("/linker64"));
+                log.append("Probe result: ").append(valid ? "passed" : "failed").append('\n');
+                passed &= valid;
             } catch (Exception failure) {
                 log.append(failure).append('\n');
+                passed = false;
             }
         }
+        return passed;
     }
 
     private Output command(String... args) throws Exception {
