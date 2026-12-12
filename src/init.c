@@ -11,6 +11,11 @@ char g_real_exe[PATH_MAX] = {0};
 size_t g_real_exe_len = 0;
 int g_real_exe_ready = 0;
 
+int g_wrap_children = 1;
+char g_ld_preload[PATH_MAX] = {0};
+char g_realexe_lib32[PATH_MAX] = {0};
+char g_realexe_lib64[PATH_MAX] = {0};
+
 fn_readlink_t real_readlink = NULL;
 fn_readlinkat_t real_readlinkat = NULL;
 fn_realpath_t real_realpath = NULL;
@@ -25,6 +30,16 @@ fn_fstatat_t real_fstatat = NULL;
 fn_access_t real_access = NULL;
 fn_faccessat_t real_faccessat = NULL;
 
+fn_execve_t real_execve = NULL;
+fn_execv_t real_execv = NULL;
+fn_execvp_t real_execvp = NULL;
+fn_execvpe_t real_execvpe = NULL;
+
+#if REALEXE_HAS_POSIX_SPAWN
+fn_posix_spawn_t real_posix_spawn = NULL;
+fn_posix_spawn_t real_posix_spawnp = NULL;
+#endif
+
 #if !defined(__LP64__)
 fn_open64_t real_open64 = NULL;
 fn_openat64_t real_openat64 = NULL;
@@ -37,15 +52,23 @@ static pthread_once_t g_init_once = PTHREAD_ONCE_INIT;
 static atomic_int g_init_owner = ATOMIC_VAR_INIT(0);
 static atomic_int g_init_complete = ATOMIC_VAR_INIT(0);
 
-static int is_android_linker_name(const char *arg0) {
-    if (!arg0 || !*arg0) return 0;
-    const char *base = strrchr(arg0, '/');
-    base = base ? base + 1 : arg0;
+int realexe_is_linker_name(const char *path) {
+    if (!path || !*path) return 0;
+    const char *base = strrchr(path, '/');
+    base = base ? base + 1 : path;
 
     return strcmp(base, "linker") == 0 ||
            strcmp(base, "linker64") == 0 ||
            strcmp(base, "linker_asan") == 0 ||
            strcmp(base, "linker_asan64") == 0;
+}
+
+static void copy_env_str(const char *name, char *dst, size_t dst_size) {
+    const char *val = getenv(name);
+    if (val && val[0] != '\0') {
+        strncpy(dst, val, dst_size - 1);
+        dst[dst_size - 1] = '\0';
+    }
 }
 
 static void resolve_real_exe(void) {
@@ -77,7 +100,7 @@ static void resolve_real_exe(void) {
                 const char *arg0 = cmdline;
                 size_t arg0_len = strlen(arg0);
 
-                if (is_android_linker_name(arg0) && (ssize_t)(arg0_len + 1) < n) {
+                if (realexe_is_linker_name(arg0) && (ssize_t)(arg0_len + 1) < n) {
                     /* آرگومان‌های بعدی را بعد از نام لینکر بررسی می‌کنیم */
                     size_t offset = arg0_len + 1;
                     while (offset < (size_t)n) {
@@ -132,6 +155,16 @@ static void realexe_do_init(void) {
     real_access = (fn_access_t)dlsym(RTLD_NEXT, "access");
     real_faccessat = (fn_faccessat_t)dlsym(RTLD_NEXT, "faccessat");
 
+    real_execve = (fn_execve_t)dlsym(RTLD_NEXT, "execve");
+    real_execv = (fn_execv_t)dlsym(RTLD_NEXT, "execv");
+    real_execvp = (fn_execvp_t)dlsym(RTLD_NEXT, "execvp");
+    real_execvpe = (fn_execvpe_t)dlsym(RTLD_NEXT, "execvpe");
+
+#if REALEXE_HAS_POSIX_SPAWN
+    real_posix_spawn = (fn_posix_spawn_t)dlsym(RTLD_NEXT, "posix_spawn");
+    real_posix_spawnp = (fn_posix_spawn_t)dlsym(RTLD_NEXT, "posix_spawnp");
+#endif
+
 #if !defined(__LP64__)
     real_open64 = (fn_open64_t)dlsym(RTLD_NEXT, "open64");
     real_openat64 = (fn_openat64_t)dlsym(RTLD_NEXT, "openat64");
@@ -139,6 +172,14 @@ static void realexe_do_init(void) {
     real_lstat64 = (fn_lstat64_t)dlsym(RTLD_NEXT, "lstat64");
     real_fstatat64 = (fn_fstatat64_t)dlsym(RTLD_NEXT, "fstatat64");
 #endif
+
+    const char *wrap = getenv("REALEXE_WRAP_CHILDREN");
+    if (wrap && strcmp(wrap, "0") == 0) {
+        g_wrap_children = 0;
+    }
+    copy_env_str("LD_PRELOAD", g_ld_preload, sizeof(g_ld_preload));
+    copy_env_str("REALEXE_LIB32", g_realexe_lib32, sizeof(g_realexe_lib32));
+    copy_env_str("REALEXE_LIB64", g_realexe_lib64, sizeof(g_realexe_lib64));
 
     resolve_real_exe();
     atomic_store_explicit(&g_init_complete, 1, memory_order_release);
