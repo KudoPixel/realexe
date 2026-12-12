@@ -7,7 +7,9 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 tools="$ANDROID_HOME/build-tools/35.0.0"
 platform="$ANDROID_HOME/platforms/android-28/android.jar"
-sdkmanager --install 'platforms;android-28' 'build-tools;35.0.0'
+if [[ ! -f "$platform" || ! -x "$tools/aapt2" ]]; then
+  sdkmanager --install 'platforms;android-28' 'build-tools;35.0.0'
+fi
 
 mkdir -p "$work/classes" "$work/dex" "$work/apk"
 javac --release 8 -encoding UTF-8 -classpath "$platform" \

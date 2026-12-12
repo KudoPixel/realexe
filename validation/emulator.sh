@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+case "${1:-validate}" in
+  snapshot|validate) ;;
+  *) exit 2 ;;
+esac
+
 adb start-server
 
 start_emulator() {
@@ -46,5 +51,42 @@ wait_for_boot() {
 start_emulator
 trap 'rc=$?; if [ "$rc" -ne 0 ]; then cat "$RUNNER_TEMP/emulator.log" || true; fi; stop_emulator; exit "$rc"' EXIT
 
-wait_for_boot
-python3 validation/validate.py run
+if ! wait_for_boot; then
+  if [[ "${1:-validate}" == snapshot ]]; then
+    echo "ready=false" >> "$GITHUB_OUTPUT"
+    exit 0
+  fi
+  cat "$RUNNER_TEMP/emulator.log"
+  stop_emulator
+  echo "Retrying with a cold boot"
+  start_emulator -no-snapshot-load
+  wait_for_boot
+fi
+
+# Boot completion does not guarantee guest networking is ready.
+wait_for_network() {
+  local deadline=$((SECONDS + 45))
+  while (( SECONDS < deadline )); do
+    if timeout 5 adb shell 'ping -c 1 -W 1 github.com' 2>&1 | grep -q '^PING github.com'; then
+      return 0
+    fi
+    sleep 2
+  done
+  echo "Guest DNS not ready; application download retries remain enabled" >&2
+}
+
+if [[ "${1:-validate}" == snapshot ]]; then
+  adb shell sync
+  result=$(timeout 120 adb emu avd snapshot save default_boot) || result=""
+  printf '%s\n' "$result"
+  stop_emulator
+  if [[ "$result" != *KO* && "$result" == *OK* &&
+        -s "$ANDROID_AVD_HOME/realexe-validation.avd/snapshots/default_boot/snapshot.pb" ]]; then
+    echo "ready=true" >> "$GITHUB_OUTPUT"
+  else
+    echo "ready=false" >> "$GITHUB_OUTPUT"
+  fi
+else
+  wait_for_network
+  python3 validation/validate.py run
+fi

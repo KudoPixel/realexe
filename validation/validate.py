@@ -53,11 +53,23 @@ def prepare(directory):
     dependencies = set(closure(["openjdk-25", *definition.get("packages", [])], catalog))
     installed = baseline | dependencies
     store = directory / "packages"
-    store.mkdir()
+    store.mkdir(parents=True, exist_ok=True)
+
+    def cached_asset(name, folder):
+        asset = assets[name]
+        target = folder / name
+        digest = asset.get("digest")
+        if target.exists() and (target.stat().st_size != asset["size"] or
+                                not digest or "sha256:" + sha256(target) != digest):
+            target.unlink()
+        return download_asset(REPO, asset, target)
 
     def signed_asset(name, expected=None):
-        path = download_asset(REPO, assets[name], store / name)
-        signature = download_asset(REPO, assets[name + ".sig"], store / (name + ".sig"))
+        digest = assets[name].get("digest") or "sha256:uncached"
+        folder = store / digest.split(":", 1)[1]
+        folder.mkdir(parents=True, exist_ok=True)
+        path = cached_asset(name, folder)
+        signature = cached_asset(name + ".sig", folder)
         verify(path, home, fingerprint)
         if expected is not None and sha256(path) != expected:
             raise ValueError("Package differs from signed index: " + name)

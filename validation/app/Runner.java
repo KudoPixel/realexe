@@ -38,10 +38,10 @@ public final class Runner extends Instrumentation {
             home = directory("h");
             tmp = directory("t");
             log.append("uid=").append(android.os.Process.myUid()).append(" prefix=").append(prefix).append('\n');
+            diagnosticProbe();
             File archive = download(request.getJSONObject("bootstrap"), root);
             extract(archive);
             if (!archive.delete()) throw new IOException("Cannot remove bootstrap archive");
-            diagnosticProbe();
             status = validate(request);
         } catch (Throwable failure) {
             log.append(failure).append('\n');
@@ -89,6 +89,20 @@ public final class Runner extends Instrumentation {
     }
 
     private File download(JSONObject asset, File dir) throws Exception {
+        for (int attempt = 1; ; attempt++) {
+            try {
+                return downloadOnce(asset, dir);
+            } catch (java.net.UnknownHostException | java.net.SocketTimeoutException |
+                     java.net.SocketException failure) {
+                if (attempt >= 5) throw failure;
+                log.append("Network retry ").append(attempt).append(": ")
+                        .append(failure).append('\n');
+                Thread.sleep(2000L << (attempt - 1));
+            }
+        }
+    }
+
+    private File downloadOnce(JSONObject asset, File dir) throws Exception {
         String name = asset.getString("name");
         if (!name.matches("[a-zA-Z0-9][a-zA-Z0-9._+@-]*")) throw new IOException("Invalid asset name");
         URL url = new URL(asset.getString("url"));

@@ -27,21 +27,47 @@ jobs:
           echo "ANDROID_EMULATOR_HOME=$RUNNER_TEMP/android-user" >> "$GITHUB_ENV"
           echo "ANDROID_AVD_HOME=$RUNNER_TEMP/android-user/avd" >> "$GITHUB_ENV"
           mkdir -p "$RUNNER_TEMP/realexe-validation" "$RUNNER_TEMP/android-sdk" "$RUNNER_TEMP/android-user/avd"
+      - name: Restore Android SDK
+        id: sdk-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.ANDROID_HOME }}
+          key: realexe-sdk-v1-ubuntu-24.04-x86_64-api34-12266719-ndk27d
       - name: Download Android command-line tools
+        if: steps.sdk-cache.outputs.cache-hit != 'true'
         run: |
           curl -fL --retry 3 https://dl.google.com/android/repository/commandlinetools-linux-12266719_latest.zip -o "$RUNNER_TEMP/cmdline-tools.zip"
           mkdir -p "$ANDROID_HOME/cmdline-tools"
           unzip -q "$RUNNER_TEMP/cmdline-tools.zip" -d "$ANDROID_HOME/cmdline-tools"
           mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
+      - name: Configure SDK tools
+        run: |
           echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           echo "$ANDROID_HOME/emulator" >> "$GITHUB_PATH"
       - name: Install Android SDK and NDK
+        if: steps.sdk-cache.outputs.cache-hit != 'true'
         run: |
           set +o pipefail
           yes | sdkmanager --licenses > /dev/null
           set -o pipefail
           sdkmanager --install platform-tools emulator "$IMAGE" 'platforms;android-28' 'build-tools;35.0.0' "ndk;$NDK_VERSION"
+      - name: Save Android SDK
+        if: steps.sdk-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.ANDROID_HOME }}
+          key: ${{ steps.sdk-cache.outputs.cache-primary-key }}
+      - name: Resolve emulator cache identity
+        run: |
+          revision=$(sed -n 's/^Pkg.Revision *= *//p' "$ANDROID_HOME/system-images/android-34/google_apis/x86_64/source.properties")
+          version=$(sed -n 's/^Pkg.Revision *= *//p' "$ANDROID_HOME/emulator/source.properties")
+          test -n "$revision"
+          test -n "$version"
+          cpu=$(awk '/^$/{exit} /^(vendor_id|cpu family|model[ \t]*:|flags)/ {print}' /proc/cpuinfo | sha256sum | cut -d' ' -f1)
+          echo "IMAGE_REVISION=$revision" >> "$GITHUB_ENV"
+          echo "EMULATOR_REVISION=$version" >> "$GITHUB_ENV"
+          echo "AVD_CPU=$cpu" >> "$GITHUB_ENV"
       - name: Build realexe
         run: |
           cmake -S . -B "$RUNNER_TEMP/realexe-build" -G Ninja \
@@ -53,9 +79,35 @@ jobs:
             -fPIE -pie validation/probe.c -o "$VALIDATION_DIR/librealexe_probe.so"
       - name: Build validation APK
         run: bash validation/app/build.sh
+      - name: Resolve Lumina cache identity
+        id: lumina
+        run: |
+          gh api repos/KudoPixel/lumina-packages-v2/releases/tags/x86_64 --jq .id > "$RUNNER_TEMP/lumina-release-id"
+          release=$(cat "$RUNNER_TEMP/lumina-release-id")
+          gh api --paginate "repos/KudoPixel/lumina-packages-v2/releases/$release/assets?per_page=100" --jq '.[] | [.name, .id, .digest] | @tsv' | sort > "$RUNNER_TEMP/lumina-assets"
+          echo "key=$(sha256sum "$RUNNER_TEMP/lumina-assets" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: Restore Lumina packages
+        id: packages
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.VALIDATION_DIR }}/packages
+          key: realexe-lumina-v1-x86_64-${{ steps.lumina.outputs.key }}
       - name: Prepare OpenJDK request
         run: python3 validation/validate.py prepare
+      - name: Save Lumina packages
+        if: steps.packages.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.VALIDATION_DIR }}/packages
+          key: ${{ steps.packages.outputs.cache-primary-key }}
+      - name: Restore clean Android virtual device
+        id: avd-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.ANDROID_AVD_HOME }}
+          key: realexe-avd-v1-ubuntu-24.04-api34-${{ env.IMAGE_REVISION }}-${{ env.EMULATOR_REVISION }}-${{ env.AVD_CPU }}-${{ hashFiles('validation/emulator.sh') }}
       - name: Create Android virtual device
+        if: steps.avd-cache.outputs.cache-hit != 'true'
         run: |
           echo no | avdmanager create avd --force --name realexe-validation --package "$IMAGE" --path "$ANDROID_AVD_HOME/realexe-validation.avd"
           python3 - <<'PY'
@@ -71,5 +123,15 @@ jobs:
           PY
       - name: Configure KVM permissions
         run: sudo chmod a+rw /dev/kvm
+      - name: Initialize clean Android snapshot
+        if: steps.avd-cache.outputs.cache-hit != 'true'
+        id: snapshot
+        run: bash validation/emulator.sh snapshot
+      - name: Save clean Android virtual device
+        if: steps.snapshot.outputs.ready == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.ANDROID_AVD_HOME }}
+          key: ${{ steps.avd-cache.outputs.cache-primary-key }}
       - name: Validate in Android
-        run: bash validation/emulator.sh
+        run: bash validation/emulator.sh validate
