@@ -67,5 +67,7 @@ jobs:
                    if line.split("=", 1)[0].strip() not in settings]
           path.write_text("\n".join(lines + [f"{k}={v}" for k, v in settings.items()]) + "\n")
           PY
+      - name: Configure KVM permissions
+        run: sudo chmod a+rw /dev/kvm
       - name: Validate in Android
         run: bash validation/emulator.sh
