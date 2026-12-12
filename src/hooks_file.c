@@ -12,7 +12,7 @@ static int needs_mode_arg(int flags) {
 
 REALEXE_EXPORT
 int open(const char *pathname, int flags, ...) {
-    realexe_ensure_init();
+    REALEXE_REQUIRE_SYMBOL(real_open, -1);
 
     const char *target = realexe_is_proc_exe(AT_FDCWD, pathname) ? g_real_exe : pathname;
 
@@ -28,7 +28,7 @@ int open(const char *pathname, int flags, ...) {
 
 REALEXE_EXPORT
 int openat(int dirfd, const char *pathname, int flags, ...) {
-    realexe_ensure_init();
+    REALEXE_REQUIRE_SYMBOL(real_openat, -1);
 
     int matched = realexe_is_proc_exe(dirfd, pathname);
     const char *target = matched ? g_real_exe : pathname;
@@ -46,7 +46,7 @@ int openat(int dirfd, const char *pathname, int flags, ...) {
 
 REALEXE_EXPORT
 FILE *fopen(const char *pathname, const char *mode) {
-    realexe_ensure_init();
+    REALEXE_REQUIRE_SYMBOL(real_fopen, NULL);
 
     const char *target = realexe_is_proc_exe(AT_FDCWD, pathname) ? g_real_exe : pathname;
     return real_fopen(target, mode);
@@ -54,7 +54,7 @@ FILE *fopen(const char *pathname, const char *mode) {
 
 REALEXE_EXPORT
 int stat(const char *pathname, struct stat *statbuf) {
-    realexe_ensure_init();
+    REALEXE_REQUIRE_SYMBOL(real_stat, -1);
 
     const char *target = realexe_is_proc_exe(AT_FDCWD, pathname) ? g_real_exe : pathname;
     return real_stat(target, statbuf);
@@ -62,7 +62,7 @@ int stat(const char *pathname, struct stat *statbuf) {
 
 REALEXE_EXPORT
 int lstat(const char *pathname, struct stat *statbuf) {
-    realexe_ensure_init();
+    REALEXE_REQUIRE_SYMBOL(real_lstat, -1);
 
     const char *target = realexe_is_proc_exe(AT_FDCWD, pathname) ? g_real_exe : pathname;
     return real_lstat(target, statbuf);
@@ -70,7 +70,7 @@ int lstat(const char *pathname, struct stat *statbuf) {
 
 REALEXE_EXPORT
 int fstatat(int dirfd, const char *pathname, struct stat *statbuf, int flags) {
-    realexe_ensure_init();
+    REALEXE_REQUIRE_SYMBOL(real_fstatat, -1);
 
     int matched = realexe_is_proc_exe(dirfd, pathname);
     const char *target = matched ? g_real_exe : pathname;
@@ -81,7 +81,7 @@ int fstatat(int dirfd, const char *pathname, struct stat *statbuf, int flags) {
 
 REALEXE_EXPORT
 int access(const char *pathname, int mode) {
-    realexe_ensure_init();
+    REALEXE_REQUIRE_SYMBOL(real_access, -1);
 
     const char *target = realexe_is_proc_exe(AT_FDCWD, pathname) ? g_real_exe : pathname;
     return real_access(target, mode);
@@ -89,7 +89,7 @@ int access(const char *pathname, int mode) {
 
 REALEXE_EXPORT
 int faccessat(int dirfd, const char *pathname, int mode, int flags) {
-    realexe_ensure_init();
+    REALEXE_REQUIRE_SYMBOL(real_faccessat, -1);
 
     int matched = realexe_is_proc_exe(dirfd, pathname);
     const char *target = matched ? g_real_exe : pathname;
@@ -101,7 +101,7 @@ int faccessat(int dirfd, const char *pathname, int mode, int flags) {
 #if !defined(__LP64__)
 REALEXE_EXPORT
 int open64(const char *pathname, int flags, ...) {
-    realexe_ensure_init();
+    REALEXE_REQUIRE_SYMBOL(real_open64, -1);
 
     const char *target = realexe_is_proc_exe(AT_FDCWD, pathname) ? g_real_exe : pathname;
 
@@ -117,7 +117,7 @@ int open64(const char *pathname, int flags, ...) {
 
 REALEXE_EXPORT
 int openat64(int dirfd, const char *pathname, int flags, ...) {
-    realexe_ensure_init();
+    REALEXE_REQUIRE_SYMBOL(real_openat64, -1);
 
     int matched = realexe_is_proc_exe(dirfd, pathname);
     const char *target = matched ? g_real_exe : pathname;
@@ -135,7 +135,7 @@ int openat64(int dirfd, const char *pathname, int flags, ...) {
 
 REALEXE_EXPORT
 int stat64(const char *pathname, struct stat64 *statbuf) {
-    realexe_ensure_init();
+    REALEXE_REQUIRE_SYMBOL(real_stat64, -1);
 
     const char *target = realexe_is_proc_exe(AT_FDCWD, pathname) ? g_real_exe : pathname;
     return real_stat64(target, statbuf);
@@ -143,7 +143,7 @@ int stat64(const char *pathname, struct stat64 *statbuf) {
 
 REALEXE_EXPORT
 int lstat64(const char *pathname, struct stat64 *statbuf) {
-    realexe_ensure_init();
+    REALEXE_REQUIRE_SYMBOL(real_lstat64, -1);
 
     const char *target = realexe_is_proc_exe(AT_FDCWD, pathname) ? g_real_exe : pathname;
     return real_lstat64(target, statbuf);
@@ -151,7 +151,7 @@ int lstat64(const char *pathname, struct stat64 *statbuf) {
 
 REALEXE_EXPORT
 int fstatat64(int dirfd, const char *pathname, struct stat64 *statbuf, int flags) {
-    realexe_ensure_init();
+    REALEXE_REQUIRE_SYMBOL(real_fstatat64, -1);
 
     int matched = realexe_is_proc_exe(dirfd, pathname);
     const char *target = matched ? g_real_exe : pathname;

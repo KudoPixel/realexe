@@ -1,6 +1,8 @@
 #include "common.h"
 
 #include <dlfcn.h>
+#include <errno.h>
+#include <stdatomic.h>
 #include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
@@ -32,6 +34,8 @@ fn_fstatat64_t real_fstatat64 = NULL;
 #endif
 
 static pthread_once_t g_init_once = PTHREAD_ONCE_INIT;
+static atomic_int g_init_owner = ATOMIC_VAR_INIT(0);
+static atomic_int g_init_complete = ATOMIC_VAR_INIT(0);
 
 static int is_android_linker_name(const char *arg0) {
     if (!arg0 || !*arg0) return 0;
@@ -112,6 +116,8 @@ static void resolve_real_exe(void) {
 }
 
 static void realexe_do_init(void) {
+    atomic_store_explicit(&g_init_owner, (int)gettid(), memory_order_relaxed);
+
     real_readlink = (fn_readlink_t)dlsym(RTLD_NEXT, "readlink");
     real_readlinkat = (fn_readlinkat_t)dlsym(RTLD_NEXT, "readlinkat");
     real_realpath = (fn_realpath_t)dlsym(RTLD_NEXT, "realpath");
@@ -135,10 +141,22 @@ static void realexe_do_init(void) {
 #endif
 
     resolve_real_exe();
+    atomic_store_explicit(&g_init_complete, 1, memory_order_release);
+    atomic_store_explicit(&g_init_owner, 0, memory_order_relaxed);
 }
 
 void realexe_ensure_init(void) {
-    pthread_once(&g_init_once, realexe_do_init);
+    if (atomic_load_explicit(&g_init_complete, memory_order_acquire)) {
+        return;
+    }
+
+    int saved_errno = errno;
+    /* Calls made by the initializing thread use the original functions.
+       Other threads wait until executable identity has been published. */
+    if (atomic_load_explicit(&g_init_owner, memory_order_relaxed) != (int)gettid()) {
+        pthread_once(&g_init_once, realexe_do_init);
+    }
+    errno = saved_errno;
 }
 
 __attribute__((constructor))
