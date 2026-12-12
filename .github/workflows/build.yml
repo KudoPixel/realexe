@@ -58,7 +58,7 @@ jobs:
             -G Ninja \
             -DCMAKE_TOOLCHAIN_FILE="$NDK_PATH/build/cmake/android.toolchain.cmake" \
             -DANDROID_ABI="${{ matrix.abi }}" \
-            -DANDROID_PLATFORM="android-24" \
+            -DANDROID_PLATFORM="android-29" \
             -DCMAKE_BUILD_TYPE=Release
 
           cmake --build "build/${{ matrix.abi }}"

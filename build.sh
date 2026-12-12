@@ -9,7 +9,7 @@ fi
 
 TOOLCHAIN="$NDK/build/cmake/android.toolchain.cmake"
 ABIS=("arm64-v8a" "armeabi-v7a" "x86_64")
-API_LEVEL=24
+API_LEVEL=29
 
 rm -rf build dist
 mkdir -p dist
