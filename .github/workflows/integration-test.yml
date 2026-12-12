@@ -1,0 +1,71 @@
+name: Validate realexe with OpenJDK
+on:
+  push:
+    branches: [integration-test]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+      IMAGE: system-images;android-34;google_apis;x86_64
+      ANDROID_SERIAL: emulator-5554
+      NDK_VERSION: '27.3.13750724'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure Android paths
+        run: |
+          echo "VALIDATION_DIR=$RUNNER_TEMP/realexe-validation" >> "$GITHUB_ENV"
+          echo "ANDROID_HOME=$RUNNER_TEMP/android-sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$RUNNER_TEMP/android-sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_USER_HOME=$RUNNER_TEMP/android-user" >> "$GITHUB_ENV"
+          echo "ANDROID_EMULATOR_HOME=$RUNNER_TEMP/android-user" >> "$GITHUB_ENV"
+          echo "ANDROID_AVD_HOME=$RUNNER_TEMP/android-user/avd" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/realexe-validation" "$RUNNER_TEMP/android-sdk" "$RUNNER_TEMP/android-user/avd"
+      - name: Download Android command-line tools
+        run: |
+          curl -fL --retry 3 https://dl.google.com/android/repository/commandlinetools-linux-12266719_latest.zip -o "$RUNNER_TEMP/cmdline-tools.zip"
+          mkdir -p "$ANDROID_HOME/cmdline-tools"
+          unzip -q "$RUNNER_TEMP/cmdline-tools.zip" -d "$ANDROID_HOME/cmdline-tools"
+          mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
+          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/emulator" >> "$GITHUB_PATH"
+      - name: Install Android SDK and NDK
+        run: |
+          set +o pipefail
+          yes | sdkmanager --licenses > /dev/null
+          set -o pipefail
+          sdkmanager --install platform-tools emulator "$IMAGE" 'platforms;android-28' 'build-tools;35.0.0' "ndk;$NDK_VERSION"
+      - name: Build realexe
+        run: |
+          cmake -S . -B "$RUNNER_TEMP/realexe-build" -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/$NDK_VERSION/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=x86_64 -DANDROID_PLATFORM=android-24 -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/realexe-build"
+          cp "$RUNNER_TEMP/realexe-build/librealexe.so" "$VALIDATION_DIR/librealexe.so"
+      - name: Build validation APK
+        run: bash validation/app/build.sh
+      - name: Prepare OpenJDK request
+        run: python3 validation/validate.py prepare
+      - name: Create Android virtual device
+        run: |
+          echo no | avdmanager create avd --force --name realexe-validation --package "$IMAGE" --path "$ANDROID_AVD_HOME/realexe-validation.avd"
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          path = Path(os.environ["ANDROID_AVD_HOME"]) / "realexe-validation.avd/config.ini"
+          settings = {"hw.cpu.ncore": "2", "hw.ramSize": "1536",
+                      "disk.dataPartition.size": "12G", "hw.gpu.enabled": "yes",
+                      "hw.gpu.mode": "swiftshader_indirect"}
+          lines = [line for line in path.read_text().splitlines()
+                   if line.split("=", 1)[0].strip() not in settings]
+          path.write_text("\n".join(lines + [f"{k}={v}" for k, v in settings.items()]) + "\n")
+          PY
+      - name: Validate in Android
+        run: bash validation/emulator.sh
