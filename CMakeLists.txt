@@ -5,6 +5,7 @@ add_library(realexe SHARED
     src/init.c
     src/hooks_path.c
     src/hooks_file.c
+    src/hooks_exec.c
 )
 
 target_compile_options(realexe PRIVATE
